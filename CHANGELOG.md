@@ -4,6 +4,29 @@ All notable changes to `cipi/agent` are documented here.
 
 ---
 
+## [2.2.0] — 2026-12-02
+
+Aligned with Cipi 5.24.0, where a server with a domain of its own answers every app's Git webhook itself: **this package is no longer needed for a Laravel app to deploy on push.** Where it is installed, its endpoint still comes first. Backward compatible: nothing changes on a server that is not updated.
+
+### Added
+
+- **Automatic deploys that are off are respected.** `cipi app webhook auto <app> off` (or the panel) makes pushes not deploy an app. The endpoint reads what Cipi writes for whoever answers the webhook (`~/.cipi/webhook.json`, `auto`) and answers `202` — `{"status": "skipped", "reason": "automatic deploys are off for this app"}` — without queueing anything. Cipi's deploy wrapper refuses such a trigger too; now the Git provider is told, instead of reading `queued` for a deploy that does not run.
+- **A push that deletes the branch is not a deploy.** GitHub, Gitea and GitLab name an all-zero commit after a deleted ref (GitHub also says `deleted`), Bitbucket sends a change with no `new`, Azure DevOps an all-zero `newObjectId`: the endpoint queued a deploy of a branch that was no longer there, which failed a minute later. It answers `202`, `branch deleted — ignored`.
+  - For **the preview of a branch** (`preview` in `~/.cipi/webhook.json`) the deletion is noted in `~/.cipi/branch-deleted`: `cipi preview sweep` reads it, asks the repository itself, and removes the preview. Without the note the preview goes at the sweep's own next check of the repository.
+- `AppHome::webhookSettings()` and `AppHome::branchDeletedFlag()`.
+
+### Changed
+
+- README: the package is optional for deploys on a server with a domain of its own, and what it is still installed for.
+- MCP server version 2.2.0.
+
+### Notes
+
+- A server that writes no `~/.cipi/webhook.json` (Cipi before 5.24.0), or one the app cannot read, means what it always meant: every push to the deploy branch deploys.
+- Two tests cover the three answers (`tests/Feature/WebhookTest.php`). They were written without a PHP environment that can install the package's dependencies: run `composer test` before a release.
+
+---
+
 ## [2.1.1] — 2026-11-19
 
 Aligned with Cipi 5.9.1, which accepts PHP 8.6. The agent itself now also runs on PHP 8.6.

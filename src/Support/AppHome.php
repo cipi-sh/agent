@@ -86,6 +86,37 @@ final class AppHome
     }
 
     /**
+     * What Cipi keeps for whoever answers the app's Git webhook
+     * (~/.cipi/webhook.json): `auto` — a push deploys by itself, off with
+     * `cipi app webhook auto <app> off` — and `preview` — the app is the
+     * preview of a branch. A server that does not write the file (Cipi older
+     * than 5.24.0) means what it always meant: every push deploys.
+     *
+     * @return array{auto: bool, preview: bool}
+     */
+    public static function webhookSettings(): array
+    {
+        $settings = ['auto' => true, 'preview' => false];
+        $file = self::path('.cipi/webhook.json');
+        if ($file === null || ! is_file($file) || ! is_readable($file)) {
+            return $settings;
+        }
+        $data = json_decode((string) @file_get_contents($file), true);
+        if (is_array($data)) {
+            $settings['auto'] = ($data['auto'] ?? true) !== false;
+            $settings['preview'] = ($data['preview'] ?? false) === true;
+        }
+
+        return $settings;
+    }
+
+    /** The note a preview leaves when its branch is deleted: `cipi preview sweep` reads it. */
+    public static function branchDeletedFlag(): ?string
+    {
+        return self::path('.cipi/branch-deleted');
+    }
+
+    /**
      * Where the anonymization config is looked for, in order.
      *
      * @return list<string>
