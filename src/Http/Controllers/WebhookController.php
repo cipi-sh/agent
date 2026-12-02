@@ -18,6 +18,11 @@ use Illuminate\Support\Facades\Log;
  * gets the same claims whichever receiver handled the push. GitHub `ping`
  * answers pong, non-push events are acknowledged and ignored, and a push to
  * another branch than CIPI_DEPLOY_BRANCH is skipped.
+ *
+ * So are two pushes that are not a deploy: the one that deletes the branch
+ * (for the preview of that branch it is noted, and Cipi removes the preview),
+ * and any push while automatic deploys are off for the app
+ * (`cipi app webhook auto <app> off`).
  */
 class WebhookController extends Controller
 {
@@ -44,6 +49,21 @@ class WebhookController extends Controller
         )));
         $allowed = config('cipi.deploy_branch');
         $pushBranch = $branches[0] ?? null;
+        $settings = AppHome::webhookSettings();
+
+        // The branch is gone: nothing to deploy. For the preview of that
+        // branch it is a note in the app's own home — `cipi preview sweep`
+        // asks the repository itself before it removes the preview.
+        $deleted = $this->extractDeletedBranches($payload, $provider);
+        if ($deleted !== [] && ($allowed ? in_array($allowed, $deleted, true) : $branches === [] || array_diff($branches, $deleted) === [])) {
+            if ($settings['preview'] && ($flag = AppHome::branchDeletedFlag()) !== null && is_dir(dirname($flag))) {
+                @file_put_contents($flag, gmdate('c')."\n");
+
+                return response()->json(['status' => 'skipped', 'reason' => 'branch deleted — the preview will be removed'], 202);
+            }
+
+            return response()->json(['status' => 'skipped', 'reason' => 'branch deleted — ignored'], 202);
+        }
 
         if ($allowed && $branches !== [] && ! in_array($allowed, $branches, true)) {
             return response()->json([
@@ -53,6 +73,10 @@ class WebhookController extends Controller
         }
         if ($allowed && in_array($allowed, $branches, true)) {
             $pushBranch = $allowed;
+        }
+
+        if (! $settings['auto']) {
+            return response()->json(['status' => 'skipped', 'reason' => 'automatic deploys are off for this app'], 202);
         }
 
         $commit = $this->extractCommit($payload, $provider);
@@ -139,6 +163,38 @@ class WebhookController extends Controller
         }
 
         return array_values(array_unique(array_filter($refs, fn ($r) => is_string($r) && $r !== '')));
+    }
+
+    /**
+     * The branches this push deleted: a ref with no commit after it — the
+     * all-zero commit a Git host names after a ref it has just removed, or
+     * the provider's own word for it.
+     *
+     * @param  array<string, mixed>  $payload
+     * @return list<string>
+     */
+    protected function extractDeletedBranches(array $payload, string $provider): array
+    {
+        $zero = fn (mixed $sha): bool => is_string($sha) && $sha !== '' && trim($sha, '0') === '';
+        $refs = [];
+        if (isset($payload['ref']) && is_string($payload['ref']) && (($payload['deleted'] ?? false) === true || $zero($payload['after'] ?? null))) {
+            $refs[] = $payload['ref'];
+        }
+        foreach ((array) ($payload['push']['changes'] ?? []) as $change) {
+            if (is_array($change) && ($change['new'] ?? null) === null && ($change['old']['type'] ?? '') === 'branch' && isset($change['old']['name'])) {
+                $refs[] = 'refs/heads/'.$change['old']['name'];
+            }
+        }
+        foreach ((array) ($payload['resource']['refUpdates'] ?? []) as $update) {
+            if (is_array($update) && isset($update['name']) && $zero($update['newObjectId'] ?? null)) {
+                $refs[] = (string) $update['name'];
+            }
+        }
+
+        return array_values(array_unique(array_filter(array_map(
+            fn (string $ref) => str_starts_with($ref, 'refs/heads/') ? substr($ref, 11) : (str_contains($ref, '/') ? null : $ref),
+            $refs
+        ))));
     }
 
     /** @param array<string, mixed> $payload */

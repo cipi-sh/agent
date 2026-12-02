@@ -144,6 +144,13 @@ Other events are acknowledged with `202 ignored`. With `CIPI_DEPLOY_BRANCH` set,
 
 > On Cipi-managed servers the webhook is configured automatically when you connect the repository through the panel. Use `CIPI_WEBHOOK_TOKEN` as the webhook secret elsewhere.
 
+**The package is optional for deploys.** A server with a domain of its own (`sudo cipi server domain set '*.example.com'`) answers every app's Git webhook itself, at `https://webhooks.<domain>/<app>`: a Laravel app deploys on push with nothing installed in it. Where this package is installed its endpoint comes first — Cipi registers `https://<app domain>/cipi/webhook` on the Git provider and moves the hook there on the first deploy that finds the package — so installing it, or removing it, needs no change on the repository. Install it for what only it does: the health endpoint, the MCP server, the `cipi.yml` tooling and the anonymizer.
+
+Two pushes are answered `202` and are not a deploy, as with Cipi's own receiver:
+
+- **while automatic deploys are off** for the app (`sudo cipi app webhook auto <app> off`, or the panel): `{"status": "skipped", "reason": "automatic deploys are off for this app"}`. Deploys asked from the panel, the API or the server still run.
+- **a push that deletes the branch** the app deploys. For the [preview of a branch](https://cipi.sh/docs/previews) the deletion is noted, and Cipi removes the preview after asking the repository itself.
+
 ---
 
 ## Health Check

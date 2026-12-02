@@ -41,6 +41,43 @@ class WebhookTest extends TestCase
         $this->assertFileDoesNotExist("{$this->home}/.deploy-trigger");
     }
 
+    public function test_a_push_while_automatic_deploys_are_off_is_not_a_deploy(): void
+    {
+        @mkdir("{$this->home}/.cipi", 0700, true);
+        file_put_contents("{$this->home}/.cipi/webhook.json", json_encode(['token' => 'x', 'branch' => 'main', 'auto' => false, 'preview' => false]));
+
+        $this->github(['ref' => 'refs/heads/main', 'after' => 'abcdef1234567890abcdef1234567890abcdef12'])
+            ->assertStatus(202)->assertJsonPath('status', 'skipped')->assertJsonPath('reason', 'automatic deploys are off for this app');
+        $this->assertFileDoesNotExist("{$this->home}/.deploy-trigger");
+
+        // On again — and a server that writes no file at all — deploys as before.
+        file_put_contents("{$this->home}/.cipi/webhook.json", json_encode(['auto' => true]));
+        $this->github(['ref' => 'refs/heads/main', 'after' => 'abcdef1234567890abcdef1234567890abcdef12'])->assertOk()->assertJsonPath('status', 'queued');
+        unlink("{$this->home}/.deploy-trigger");
+        unlink("{$this->home}/.cipi/webhook.json");
+        $this->github(['ref' => 'refs/heads/main', 'after' => 'abcdef1234567890abcdef1234567890abcdef12'])->assertOk()->assertJsonPath('status', 'queued');
+    }
+
+    public function test_a_deleted_branch_is_not_deployed_and_a_preview_notes_it(): void
+    {
+        $gone = ['ref' => 'refs/heads/main', 'deleted' => true, 'after' => '0000000000000000000000000000000000000000'];
+
+        $this->github($gone)->assertStatus(202)->assertJsonPath('status', 'skipped')->assertJsonPath('reason', 'branch deleted — ignored');
+        $this->assertFileDoesNotExist("{$this->home}/.deploy-trigger");
+        $this->assertFileDoesNotExist("{$this->home}/.cipi/branch-deleted");
+
+        @mkdir("{$this->home}/.cipi", 0700, true);
+        file_put_contents("{$this->home}/.cipi/webhook.json", json_encode(['auto' => true, 'preview' => true]));
+        $this->github($gone)->assertStatus(202)->assertJsonPath('reason', 'branch deleted — the preview will be removed');
+        $this->assertFileExists("{$this->home}/.cipi/branch-deleted");
+        $this->assertFileDoesNotExist("{$this->home}/.deploy-trigger");
+
+        // Another branch deleted: nothing to do with this app.
+        unlink("{$this->home}/.cipi/branch-deleted");
+        $this->github(['ref' => 'refs/heads/old', 'deleted' => true, 'after' => '0000000000000000000000000000000000000000'])->assertOk()->assertJsonPath('status', 'skipped');
+        $this->assertFileDoesNotExist("{$this->home}/.cipi/branch-deleted");
+    }
+
     public function test_invalid_signature_is_rejected(): void
     {
         $body = json_encode(['ref' => 'refs/heads/main']);
