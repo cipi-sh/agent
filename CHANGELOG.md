@@ -133,6 +133,28 @@ A catch-up release aligned with Cipi 5.5, the Cipi API 1.32 / PHP SDK 1.0 and th
 
 ---
 
+## [1.5.1] — 2026-03-10
+
+_Rebuilt from the Git history in December 2026: the tag had no section._
+
+### Changed
+
+- **The package is `cipi/agent`** in `composer.json`, the name it keeps from here on (1.5 named it `cipi-sh/agent`).
+
+---
+
+## [1.5] — 2026-03-09
+
+_Rebuilt from the Git history in December 2026: the tag had no section._
+
+### Changed
+
+- **PHP 8.3 and Laravel 12 are required.** Up to 1.1.3 `composer.json` accepted PHP ^8.1 and Laravel 10, 11 or 12; from 1.5 it asks for PHP ^8.3 and `illuminate/*` ^12.0. Composer keeps an app on Laravel 10 or 11 on 1.1.3.
+- **The package moved to the cipi-sh organisation**: `composer.json` names it `cipi-sh/agent`.
+- The README was rewritten.
+
+---
+
 ## [1.1.3] — 2026-03-07
 
 ### Fixed
