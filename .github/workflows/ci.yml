@@ -1,0 +1,143 @@
+# The checks of every pull request, and of main after each merge.
+#
+# The job "ci" is the required check of main: it passes only when every other
+# job of this workflow passed, so the branch protection names one job and a
+# new job here is required as soon as it is added to its "needs".
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  # A new push to a pull request makes the run of the previous one useless;
+  # every merge into main is checked to the end.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # Every PHP file parses on every PHP version the package allows, the files
+  # the tests never load included.
+  lint:
+    name: php -l · PHP ${{ matrix.php }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['8.3', '8.4', '8.5', '8.6']
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          coverage: none
+
+      # Deprecations are printed, and fail nothing.
+      - name: Every PHP file parses
+        run: |
+          status=0
+          count=0
+          while IFS= read -r -d '' f; do
+            count=$((count + 1))
+            out="$(php -l "$f" 2>&1)" || status=1
+            printf '%s\n' "$out" | grep -v '^No syntax errors detected in ' || true
+          done < <(find . -name '*.php' -not -path './vendor/*' -not -path './.git/*' -print0 | sort -z)
+          echo "${count} PHP files checked"
+          exit "$status"
+
+  # The package runs inside the user's app: the suite runs in a real Laravel
+  # (Orchestra Testbench) of each line composer.json allows, on each PHP
+  # version that line supports.
+  phpunit:
+    name: PHP ${{ matrix.php }} · Laravel ${{ matrix.laravel }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        # composer.json: "php": "^8.3", illuminate/* "^12.0|^13.0".
+        php: ['8.3', '8.4', '8.5', '8.6']
+        laravel: ['12', '13']
+        exclude:
+          # As in cipi/gui's tests, which found Laravel 12 not PHP 8.6-compatible
+          # upstream: the Laravel 12 jobs run on 8.3 to 8.5.
+          - php: '8.6'
+            laravel: '12'
+        include:
+          - laravel: '12'
+            testbench: '^10.0'
+          - laravel: '13'
+            testbench: '^11.0'
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: pdo_sqlite, sqlite3, mbstring
+          coverage: none
+
+      # Composer blocks every version that has a security advisory. When
+      # Laravel publishes one before the release that fixes it, every 12.x and
+      # 13.x is blocked and no job can install. Here, in CI only (nothing is
+      # committed to composer.json), laravel/framework alone is exempt from
+      # blocking: the next step still reports its advisories, and every other
+      # package is still blocked. The same as in cipi/gui.
+      - name: Install Laravel ${{ matrix.laravel }} (Testbench)
+        env:
+          LARAVEL: ${{ matrix.laravel }}
+          TESTBENCH: ${{ matrix.testbench }}
+        run: |
+          composer require --dev "laravel/framework:^${LARAVEL}.0" "orchestra/testbench:${TESTBENCH}" --no-update --no-interaction
+          # shellcheck disable=SC2016 # the $ in single quotes are PHP's
+          php -r '$f = "composer.json"; $j = json_decode(file_get_contents($f), true); $j["config"]["policy"]["advisories"]["ignore"]["laravel/framework"] = ["on-audit" => false, "reason" => "CI tests the latest framework, fixed or not; the audit step reports it"]; file_put_contents($f, json_encode($j, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . "\n");'
+          composer update --prefer-dist --no-interaction --no-progress
+
+      - name: Security advisories (reported, never failing)
+        run: |
+          if out=$(composer audit --format=plain 2>&1); then
+            echo "$out"
+          else
+            echo "$out"
+            echo "::warning title=Security advisories in the installed packages::composer audit found advisories (see the step 'Security advisories'): the release that fixes them is not out yet, or a dependency should be updated."
+          fi
+
+      - name: PHPUnit
+        run: vendor/bin/phpunit
+
+  changelog:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      # The release workflow tags what CHANGELOG.md says: its format is
+      # checked here, before the merge, not when the tag is due.
+      - name: CHANGELOG.md is in order
+        run: python3 .github/scripts/changelog.py check
+
+  ci:
+    if: always()
+    needs: [lint, phpunit, changelog]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every job passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "results: ${RESULTS}"
+          for r in $RESULTS; do
+            [ "$r" = success ] || { echo "::error::a job ended with: $r"; exit 1; }
+          done
