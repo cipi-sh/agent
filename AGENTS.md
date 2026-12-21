@@ -54,7 +54,7 @@ Everything is in **English**: code, comments, messages, docs, commits, pull requ
 - A Laravel package (PHP 8.3+) that runs **inside the user's app**: webhook deploys, a health check, the per-app MCP server, `cipi.yml` tooling and the database anonymizer. It must never slow down or break the app it is installed in.
 - The MCP server is guarded: SQL and Artisan allowlists, capped queries, secrets redacted, every call audited. A new tool states what it can read and change.
 - Respect the server's settings (automatic deploys off means no deploy; a deleted branch is not a deploy).
-- `vendor/bin/phpunit` must pass; there is no CI, so paste the result in the pull request.
+- `vendor/bin/phpunit` must pass on Laravel 12 and 13 (CI runs it on PHP 8.3 to 8.6); paste the result in the pull request.
 
 ## Definition of done
 
